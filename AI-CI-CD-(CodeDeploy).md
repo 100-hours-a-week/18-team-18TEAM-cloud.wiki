@@ -45,9 +45,10 @@
 ### 3.2 S3 저장 위치
 - premerge:
   - `artifacts/<stage>/premerge/<ReleaseID>/<SHORT_SHA>/bizkit-ai-<ReleaseID>.tar.gz`
-  - `.../manifest.json`
+  - `artifacts/<stage>/premerge/<ReleaseID>/<SHORT_SHA>/manifest.json`
 - releases:
   - `artifacts/<stage>/releases/<ReleaseID>/bizkit-ai-<ReleaseID>.tar.gz`
+  - `artifacts/<stage>/releases/<ReleaseID>/manifest.json`
 
 ---
 
@@ -73,7 +74,7 @@ flowchart TD
   DEPLOYSH --> VENV["venv 준비 및 requirements 설치"]
   VENV --> OVERRIDE["systemd override (uvicorn)"]
   OVERRIDE --> RESTART["서비스 재시작"]
-  RESTART --> HEALTH["헬스체크 (/health)"]
+  RESTART --> HEALTH["헬스체크 (/ai/health)"]
 
   HEALTH -->|"fail"| ROLLBACK["이전 릴리즈로 롤백"]
   HEALTH -->|"ok"| VALIDATE["ValidateService (validate.sh)"]
@@ -105,14 +106,43 @@ flowchart TD
 
 ---
 
-## 6. 실패/롤백 동작
+## 6. 로그 및 헬스 체크 (CI/CD 단계)
 
-- Healthcheck 실패 시 `.current_version` 기반으로 이전 릴리즈 디렉토리로 override를 되돌리고 재시작(롤백 시도)
-- CodeDeploy는 실패 처리되지만 서비스는 복구를 우선한다
+### 6.1 로그 수집
+
+> **목표:** 배포/장애 시 모델 로드/의존성 문제를 빠르게 식별 + 운영 인터페이스 표준화
+
+- **수집 방식:** uvicorn 로그는 stdout 기반으로 systemd/journald 에 수집
+- **조회 방식:** `journalctl -u bizkit-ai.service ...` 로 단일화
+- **권장 로그 항목:** timestamp, level, endpoint, latency(ms), model_load(ms), (가능 시) request-id
+
+- **조회 명령(예시)**
+  - 실시간: `journalctl -u bizkit-ai.service -f`
+  - 최근 200줄: `journalctl -u bizkit-ai.service -n 200 --no-pager`
+
+### 6.2 헬스 체크
+
+| 구분 | 엔드포인트 | 의미 |
+| --- | --- | --- |
+| Liveness | `GET /ai/health` | uvicorn 라우팅/프로세스 응답 |
+| Readiness(계획) | `GET /ai/ready` | 모델 로드/초기화 완료 여부 |
+
+- **판정 기준(기본):** 2xx 응답이면 통과
+- **실패 시:** ValidateService 단계에서 배포 실패 처리 + deploy 스크립트에서 롤백 시도
 
 ---
 
-## 7. GitHub Secrets
+## 7. 실패/롤백 동작
+
+- **배포 실패 판정은 CodeDeploy `ValidateService (validate.sh)`에서 수행**한다.
+  - ValidateService에서 헬스체크가 실패하면 CodeDeploy는 배포 실패로 종료한다.
+  - 다만 서비스 복구를 우선하기 위해 deploy-ai.sh 내부에서 **직전 릴리즈로 자동 롤백을 시도**한다.
+- Healthcheck 실패 시:
+  - `.current_version` 기반으로 이전 릴리즈 디렉토리로 override를 되돌린 뒤 재시작(롤백 시도)
+
+---
+
+## 8. GitHub Secrets
 
 - `AWS_ACCESS_KEY_ID`
 - `AWS_SECRET_ACCESS_KEY`
