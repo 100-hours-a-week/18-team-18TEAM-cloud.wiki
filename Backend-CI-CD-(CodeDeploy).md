@@ -43,9 +43,10 @@
 ### 3.2 S3 저장 위치
 - premerge:
   - `artifacts/<stage>/premerge/<ReleaseID>/<SHORT_SHA>/bizkit-be-<ReleaseID>.jar`
-  - `.../manifest.json`
+  - `artifacts/<stage>/premerge/<ReleaseID>/<SHORT_SHA>/manifest.json`
 - releases:
   - `artifacts/<stage>/releases/<ReleaseID>/bizkit-be-<ReleaseID>.jar`
+  - `artifacts/<stage>/releases/<ReleaseID>/manifest.json` *(선택: 추적성 강화용)*
 
 ---
 
@@ -101,16 +102,44 @@ flowchart TD
 
 ---
 
-## 6. 실패/롤백 동작
+## 6. 로그 및 헬스 체크 (CI/CD 단계)
 
-- deploy-be.sh는 배포 성공 시 `.current_version`을 갱신
-- Healthcheck 실패 시:
-  - `.current_version`의 이전 버전을 읽어 override.conf를 이전 jar로 되돌린 뒤 재시작(자동 롤백 시도)
-- CodeDeploy 관점에서는 배포 실패로 종료되지만, 서비스는 “복구 우선” 전략
+### 6.1 로그 수집
+
+> **목표:** 배포/장애 시 원인 추적 + 운영 인터페이스 표준화
+
+- **수집 방식:** Spring Boot 로그는 stdout 기반으로 systemd/journald 에 수집
+- **조회 방식:** `journalctl -u bizkit-backend.service ...` 로 단일화
+- **권장 로그 항목:** timestamp, level, endpoint, latency(ms), (가능 시) request-id
+
+- **조회 명령(예시)**
+  - 실시간: `journalctl -u bizkit-backend.service -f`
+  - 최근 200줄: `journalctl -u bizkit-backend.service -n 200 --no-pager`
+
+### 6.2 헬스 체크
+
+| 구분 | 엔드포인트 | 의미 |
+| --- | --- | --- |
+| Liveness | `GET /actuator/health` | JVM/프로세스 응답 여부 |
+| Readiness(계획) | `GET /api/ready` | DB/Redis 등 종속성 준비 완료 여부 |
+
+- **판정 기준(기본):** 2xx 응답이면 통과
+- **실패 시:** ValidateService 단계에서 배포 실패 처리 + deploy 스크립트에서 롤백 시도
 
 ---
 
-## 7. GitHub Secrets (BE 공통)
+## 7. 실패/롤백 동작
+
+- deploy-be.sh는 배포 성공(헬스체크 통과) 시에만 `.current_version`을 갱신한다.
+- **배포 실패 판정은 CodeDeploy `ValidateService (validate.sh)`에서 수행**한다.
+  - ValidateService에서 헬스체크가 실패하면 CodeDeploy는 배포 실패로 종료한다.
+  - 다만 서비스 복구를 우선하기 위해 deploy-be.sh 내부에서 **직전 버전으로 자동 롤백을 시도**한다.
+- Healthcheck 실패 시:
+  - `.current_version`의 이전 버전을 읽어 override.conf를 이전 jar로 되돌린 뒤 재시작(자동 롤백 시도)
+
+---
+
+## 8. GitHub Secrets (BE 공통)
 
 - `AWS_ACCESS_KEY_ID`
 - `AWS_SECRET_ACCESS_KEY`
