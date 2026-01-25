@@ -16,7 +16,7 @@
 ## 공통 운영 규칙 
 > 운영 과정 전체에 영향을 주는 공통 규칙
 - [IAM 권한 구성](IAM-권한-구성-문서)
-- Repository & Branch 전략
+- [Repository & Branch 전략](레포지토리-및-브랜치-전략)
 - Release & Versioning 정책
 
 <br>
