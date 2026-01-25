@@ -52,18 +52,23 @@ Release: v0.2.6
 ```mermaid
 flowchart TD
   PR[PR 생성/업데이트] --> CI[CI: Build & Package]
-  CI --> S3P[S3: premerge/<stage>/<release>/<sha> 업로드]
-  PRM[PR Merge (closed+merged)] --> CD[CD: Promote & Deploy]
+  CI --> S3P[S3: premerge/{stage}/{release}/{sha} 업로드]
+
+  PRM[PR Merge (closed & merged)] --> CD[CD: Promote & Deploy]
   S3P --> CD
-  CD --> S3R[S3: releases/<stage>/<release> 로 승격(copy)]
+
+  CD --> S3R[S3: releases/{stage}/{release} 로 승격(copy)]
   CD --> PRESIGN[presigned URL 생성]
-  CD --> BUNDLE[CodeDeploy bundle 생성(appspec+hooks+deploy.sh)]
-  BUNDLE --> S3B[S3: codedeploy/<component>/<release>/bundle-<run>.zip]
+  CD --> BUNDLE[CodeDeploy bundle 생성(appspec + hooks + deploy)]
+  BUNDLE --> S3B[S3: codedeploy/{component}/{release}/bundle-{run}.zip 업로드]
+
   S3B --> CODEDEPLOY[CodeDeploy Deployment]
   CODEDEPLOY --> EC2[EC2 hooks 실행]
+
   EC2 --> OVERRIDE[systemd override 갱신]
   OVERRIDE --> RESTART[서비스 재시작]
   RESTART --> HEALTH[헬스체크]
+
   HEALTH -->|fail| ROLLBACK[이전 버전 롤백]
   HEALTH -->|ok| DONE[배포 성공]
 ```
@@ -102,10 +107,10 @@ flowchart TD
 
 ## 6. 페이지 링크
 
-- `Frontend CI/CD (CodeDeploy)`
-- `Backend CI/CD (CodeDeploy)`
-- `AI CI/CD (CodeDeploy)`
-- `EC2 + CodeDeploy Runtime`
-- `Runbook: Deploy / Rollback / Troubleshooting`
+- [[Frontend CI/CD (CodeDeploy)]]
+- [[Backend CI/CD (CodeDeploy)]]
+- [[AI CI/CD (CodeDeploy)]]
+- [[EC2 + CodeDeploy Runtime]]
+- [[Runbook - Deploy, Rollback, Troubleshooting|Runbook]]
 
 ---
