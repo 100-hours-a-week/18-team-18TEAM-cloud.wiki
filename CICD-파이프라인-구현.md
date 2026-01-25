@@ -51,26 +51,26 @@ Release: v0.2.6
 
 ```mermaid
 flowchart TD
-  PR[PR 생성/업데이트] --> CI[CI: Build & Package]
-  CI --> S3P[S3: premerge/{stage}/{release}/{sha} 업로드]
+  PR["PR 생성 또는 업데이트"] --> CI["CI: Build and Package"]
+  CI --> S3P["S3 업로드: premerge (stage, release, sha)"]
 
-  PRM[PR Merge (closed & merged)] --> CD[CD: Promote & Deploy]
+  PRM["PR Merge (closed and merged)"] --> CD["CD: Promote and Deploy"]
   S3P --> CD
 
-  CD --> S3R[S3: releases/{stage}/{release} 로 승격(copy)]
-  CD --> PRESIGN[presigned URL 생성]
-  CD --> BUNDLE[CodeDeploy bundle 생성(appspec + hooks + deploy)]
-  BUNDLE --> S3B[S3: codedeploy/{component}/{release}/bundle-{run}.zip 업로드]
+  CD --> S3R["S3 승격: releases (stage, release) copy"]
+  CD --> PRESIGN["Presigned URL 생성"]
+  CD --> BUNDLE["CodeDeploy bundle 생성 (appspec, hooks, deploy)"]
+  BUNDLE --> S3B["S3 업로드: codedeploy bundle zip"]
 
-  S3B --> CODEDEPLOY[CodeDeploy Deployment]
-  CODEDEPLOY --> EC2[EC2 hooks 실행]
+  S3B --> CODEDEPLOY["CodeDeploy Deployment"]
+  CODEDEPLOY --> EC2["EC2 hooks 실행"]
 
-  EC2 --> OVERRIDE[systemd override 갱신]
-  OVERRIDE --> RESTART[서비스 재시작]
-  RESTART --> HEALTH[헬스체크]
+  EC2 --> OVERRIDE["systemd override 갱신"]
+  OVERRIDE --> RESTART["서비스 재시작"]
+  RESTART --> HEALTH["헬스체크"]
 
-  HEALTH -->|fail| ROLLBACK[이전 버전 롤백]
-  HEALTH -->|ok| DONE[배포 성공]
+  HEALTH -->|"fail"| ROLLBACK["이전 버전 롤백"]
+  HEALTH -->|"ok"| DONE["배포 성공"]
 ```
 
 ---
