@@ -46,7 +46,7 @@
   - `artifacts/<stage>/premerge/<ReleaseID>/<SHORT_SHA>/manifest.json`
 - releases:
   - `artifacts/<stage>/releases/<ReleaseID>/bizkit-be-<ReleaseID>.jar`
-  - `artifacts/<stage>/releases/<ReleaseID>/manifest.json` *(선택: 추적성 강화용)*
+  - `artifacts/<stage>/releases/<ReleaseID>/manifest.json`
 
 ---
 
