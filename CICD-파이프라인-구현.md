@@ -100,8 +100,9 @@ flowchart TD
 
 ---
 
-## 6. 페이지 링크(구성 권장)
+## 6. 페이지 링크
 
+- `Frontend CI/CD (CodeDeploy)`
 - `Backend CI/CD (CodeDeploy)`
 - `AI CI/CD (CodeDeploy)`
 - `EC2 + CodeDeploy Runtime`
