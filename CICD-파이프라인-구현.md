@@ -1,177 +1,188 @@
-# CI/CD Overview
-
-> **목표:** PR 기반으로 ReleaseID(버전) 단위의 “단일 산출물”을 만들고, PR Merge 시 **동일 산출물**을 승격(promote)하여 **CodeDeploy로 배포**한다.  
-> **핵심:** “빌드(=CI)와 배포(=CD)를 분리”하고, CD에서는 **재빌드하지 않는다**.
-
----
+**바로가기**  
+- [Frontend CI/CD](FE-CI-CD-파이프라인)
+- [Backend CI/CD](Backend-CI-CD-(CodeDeploy))
+- [AI CI/CD](AI-CI-CD-(CodeDeploy))
 
 # 1. CI/CD 도입 배경
 
-빅뱅 배포 단계에서는 “빠른 기능 검증”을 우선했지만, 배포 횟수가 늘고 구성 요소가 분리되면서 다음 문제가 빠르게 드러났다.
+## 1.1.  **서비스 특성상 롤백/검증/안정성이 중요한 이유**
 
-1. **배포 성공/실패 판정이 수동**
-   - “재기동 성공”과 “요청 처리 가능”이 동일하지 않음에도 사람이 판단해야 함
-2. **로그/운영 인터페이스가 분산**
-   - 서비스별 로그 파일/명령어/경로가 다르고, 상태 확인이 표준화되어 있지 않음
-3. **멀티레포 환경에서 버전 불일치 위험**
-   - FE/BE/AI가 각각 독립 배포되며, “어떤 버전이 운영 중인지” 추적이 어려워짐
+- 우리가 제공하는 서비스는 AI 기반 명함 생성 및 분석 서비스로, 사용자에게 반환되는 응답의 안정성과 지연 여부가 곧 신뢰도와 서비스 품질로 직결됨
+- 배포 실패는 다음 흐름으로 이어질 수 있음
+    - 배포 실패 → 응답 지연/오류 → 사용자 경험 악화 → 서비스 신뢰도 훼손
+- 운영 환경에서의 발생하는 요구 사항
+    - 즉각적인 롤백 가능, 무중단 배포, 운영 상태 명확한 확인, 검증 가능한 배포 과정
 
-따라서 CI/CD 단계에서는 **배포 단위를 ReleaseID로 고정**하고, **CI 산출물 그대로 CD에서 배포**하며, **CodeDeploy 훅에서 시작/종료/검증을 표준화**하는 방향으로 전환한다.
+## 1.2. 기존 nohup 기반 운영에서 드러난 한계
+
+1. **상태 확인 비표준**
+    - PID/포트 기반으로 확인하며 `systemctl status` 같은 통합 관찰 지점 부재
+2. **로그 관리 수동화**
+    - 로그 파일 경로가 서비스별로 분산되고 보존 정책도 수동
+3. **배포 성공 여부 판정의 수동성**
+    - “재시작 성공”이 곧 “정상 서비스 제공”을 의미하지 않음
+
+> 초기 개발 단계에서는 허용 가능했으나, 운영 단계에서는 장애 대응·원인 분석·재현이 어려워 신뢰성과 운영 효율을 저해
+> 
+
+## **1.3.  기능 개발 속도 & 브랜치 병합 관리 요구**
+
+- 기능이 빠르게 증가하는 시점에서 다수의 PR·병합·충돌·릴리즈 단위 조정을 수동으로 처리하는 것은 비효율적이며 오류 위험이 큼
+- CI/CD 도입 시
+    - 병합 시점을 기준으로 semantic versioning 및 릴리즈 단위 관리 가능
+- 빠른 개발 사이클 + 운영 안정성을 동시에 충족하며 “배포가 개발의 병목이 되지 않도록” 구성 가능
+
+## **1.4. 운영 난이도는 낮추고, 인프라 안정성 수준은 높일 수 있도록 설계**
+
+- 서비스 특성상 **운영 안정성은 높여야 하나**, 운영자가 직접 다루는 난이도는 낮출 필요가 있음
+- 이를 위해 목표는 다음과 같음:
+    - 운영 단계의 수동 개입 최소화 → 배포/검증/롤백 자동화 → 인프라 레벨에서 안정성 강화
+- 이후 확장(예: Multi-AZ, 고가용성 구성 등)을 고려하면, 배포는 단순할수록 운영 효율이 높음
+
+| **기능** | **기술 요소** |
+| --- | --- |
+| 상태 관리 표준화 | systemd (로그·실행·상태) |
+| 자동 검증/롤백 | CodeDeploy (hook + rollback) |
+| 릴리즈 단위 관리 | S3 artifact + versioning |
+| 환경 재사용 | runtime env 주입 방식 |
+| 릴리즈 추적성 | semantic versioning |
+
+## **1.5. CI/CD 도입에 따른 개선 방향**
+
+- **로그 표준화**
+    - systemd 기반 운영으로 journalctl 중심 조회 일원화
+- **검증 자동화**
+    - CodeDeploy의 ApplicationStop/Start/ValidateService hook에서 헬스체크를 필수 단계로 강제
+- **헬스체크 역할 분리**
+    - Liveness(프로세스 생존) / Readiness(트래픽 수용 가능) 분리
+- **배포 실패 시 안전장치 확보**
+    - 실패 시 자동 롤백 또는 직전 릴리즈 복구가 가능하도록 release 단위 아티팩트 관리
+- **환경 분리 및 재사용**
+    - 동일 artifact로 dev/stage/prod를 운용하고 환경은 runtime 주입
 
 ---
 
-# 2. 우리가 선택한 배포 방식 한 줄 요약
+# 2. CI/CD 개요
 
-- **Trigger:** PR 이벤트 기반 (CI: PR 생성/업데이트, CD: PR merge)
-- **Artifact:** S3에 업로드(Premerge) → Merge 시 Release로 승격(copy)
-- **Deploy:** CodeDeploy + hooks + systemd override
-- **Safety:** Healthcheck 실패 시 직전 버전으로 자동 롤백 시도 + Discord 알림
+## 2.1 **멀티 레포지토리 기반 CI/CD 및 버저닝**
+
+> FE/BE/AI는 멀티 레포지토리 구조에 따라 **레포 단위로 독립 배포하며**, 각 레포는 자체적인 semantic versioning 버전을 유지
+> 
+
+## 2.2  **dev/main의 독립적 빌드**
+
+| **환경** | **목적** | **책임** |
+| --- | --- | --- |
+| dev | 개발자 통합 및 빠른 피드백 | 기능 검증 및 충돌 해결 |
+| main/prod | 사용자에게 서비스 제공 | 운영 안정성 확보 |
+- dev는 개발 통합 환경이고, main은 실제 운영 환경이므로 두 환경은 목적과 책임이 다름
+- 환경의 목적이 다르면 릴리즈 단위도 분리되어야 함
+- 동일한 이미지나 동일 CI 파이프라인을 사용할 경우 문제 발생 가능
+    - dev에 포함된 테스트 기능 또는 미완성 기능이 prod에 노출될 위험
+    - 운영 환경 안정성 확보 실패
+- 즉, 환경의 목적이 다르면 릴리즈 단위도 분리함
+- 운영 환경은 더 높은 수준의 안정성을 요구하므로 main에서 한 번 더 검증하는 구조로 설계
 
 ---
 
-# 3. 공통 규칙 (BE / AI 동일)
+# 3. 공통 CI/CD 파이프라인 구성 요소
 
-## 3.1. ReleaseID(버전) = PR Body에서 강제
+## 3.1 브랜치 전략 및 배포 환경
 
-- PR 본문에 아래 형식을 포함해야 함
+- 각 레포는 develop → dev, main → prod 환경으로 이어지는 공통 파이프라인을 사용
+- 안정적인 롤백을 위해 Artifact는 공통 레지스트리에서 버전 단위로 관리
 
+```yaml
+develop ──→ dev ──→ (검증 후 main으로 PR 및 merge) ──→ main ──→ prod
+						│                                        │
+						artifact                                 artifact
+						(S3)                                     (S3 Release)
 ```
-Release: v0.2.6
-```
 
-- **이유**
-  - “배포 가능한 단위”를 PR에 명시하여 사람/도구 모두가 동일한 식별자(ReleaseID)로 추적 가능
-  - 운영 환경에서 “현재 배포된 버전”과 “배포 이력”을 명확히 남김
+## 3.2 Github Actions 선택
 
----
+[선정 이유](https://github.com/100-hours-a-week/18-team-18TEAM-cloud/wiki/2%EB%8B%A8%EA%B3%84-CI(%EC%A7%80%EC%86%8D%EC%A0%81-%ED%86%B5%ED%95%A9)-%ED%8C%8C%EC%9D%B4%ED%94%84%EB%9D%BC%EC%9D%B8-%EA%B5%AC%EC%B6%95-%EC%84%A4%EA%B3%84#ci-%EB%8F%84%EA%B5%AC-%EC%84%A0%EC%A0%95-github-actions)
 
-## 3.2. S3 Key 규칙: premerge → releases 승격
+## **3.3 단일 아티팩트 저장소 (S3)**
 
-- 공통 prefix: `artifacts/<stage>/...`
+| **폴더** | **용도** |
+| --- | --- |
+| premerge/ | PR 검증 산출물 (commit 단위) |
+| releases/ | 운영/배포 기준 Artifact (version 단위) |
+| codedeploy/ | CodeDeploy bundle(zip) |
 
-- **Premerge(검증 산출물)**
-  - `artifacts/<stage>/premerge/<ReleaseID>/<SHORT_SHA>/...`
+## **3.4 배포 오케스트레이션 (CodeDeploy)**
 
-- **Release(배포 산출물)**
-  - `artifacts/<stage>/releases/<ReleaseID>/...`
+- 배포 성공 여부를 “검증 가능한 상태”로 처리할 수 있음
+    - ApplicationStop → ApplicationStart → ValidateService
 
-- **이유**
-  - CI에서 만든 결과를 CD에서 **그대로** 배포(재빌드/불일치 방지)
-  - “Merge 되지 않은 PR 산출물”과 “실제 배포된 산출물”을 분리해 추적/감사/롤백이 쉬움
+## **3.5 프로세스 실행 안정화(systemd)**
 
----
+- systemd는 다음 문제를 해결:
+    - nohup 운영의 상태 모니터링 부재
+    - 재시작/로그/상태 확인 비표준화 문제
+- systemd 도입 효과:
+    - Restart, Status, Logs 표준화
+    - journalctl로 로그 통합
+    - 서비스 단위 restart 제어
+    - Deploy 시 override 파일만 교체하여 실행 대상 변경
 
-## 3.3. 배포 단위와 운영 단위 분리
+## **3.6 실패 시 알림 정책**
 
-- **CI:** 빌드/패키징/산출물 업로드
-- **CD:** 산출물 승격 + CodeDeploy로 배포 트리거
-- **EC2:** hooks 실행 + systemd로 프로세스 관리
+- CI/CD 실패 시 Discord 알림
+- 레포지토리 단위 채널로 전송하여 원인 파악 용이
 
-> 빅뱅 배포에서 뒤섞여 있던 “배포 수행”과 “운영 제어”를 분리하여, 자동화 품질과 운영 안정성을 확보한다.
+## 3.7 로그 및 헬스 체크
 
----
+### 3.7.1 운영 방식 변화
 
-## 4. 전체 플로우(공통)
+| **항목** | **기존(빅뱅 배포)** | **CI/CD 이후** |
+| --- | --- | --- |
+| 로그 | 서비스별 파일 로그 | journald(systemd) 통합 |
+| 배포 판정 | 수동 curl 확인 | ValidateService 자동 확인 |
+| 프로세스 제어 | PID/포트 기반 | systemctl 기반 |
+| 롤백 | 수동 백업 복원 | symlink 기반 자동 롤백 |
+| 헬스 기준 | Liveness만 | Liveness + Readiness |
 
-```mermaid
-flowchart TD
-  PR["PR 생성 또는 업데이트"] --> CI["CI: Build and Package"]
-  CI --> S3P["S3 업로드: premerge (stage, release, sha)"]
+### 3.7.2. 개발 환경 (Dev)
 
-  PRM["PR Merge (closed and merged)"] --> CD["CD: Promote and Deploy"]
-  S3P --> CD
+**로그 수집**
 
-  CD --> S3R["S3 승격: releases (stage, release) copy"]
-  CD --> PRESIGN["Presigned URL 생성"]
-  CD --> BUNDLE["CodeDeploy bundle 생성 (appspec, hooks, deploy)"]
-  BUNDLE --> S3B["S3 업로드: codedeploy bundle zip"]
-
-  S3B --> CODEDEPLOY["CodeDeploy Deployment"]
-  CODEDEPLOY --> EC2["EC2 hooks 실행"]
-
-  EC2 --> OVERRIDE["systemd override 갱신"]
-  OVERRIDE --> RESTART["서비스 재시작"]
-  RESTART --> HEALTH["헬스체크"]
-
-  HEALTH -->|"fail"| ROLLBACK["이전 버전 롤백"]
-  HEALTH -->|"ok"| DONE["배포 성공"]
-```
-
----
-
-# 5. 구성 요소(요약)
-
-## 5.1. GitHub Actions
-- CI: PR 단위로 산출물 생성 + S3 업로드
-- CD: PR merge 시 산출물 승격 + CodeDeploy 배포 실행
-
-## 5.2. S3 (단일 아티팩트 저장소)
-- `premerge`: PR 검증 산출물(커밋/PR 기반)
-- `releases`: 실제 배포된 산출물(ReleaseID 기반)
-- `codedeploy/*`: CodeDeploy bundle(zip)
-
-## 5.3. CodeDeploy (배포 오케스트레이션)
-- lifecycle hook으로 배포 단계 분리
-  - ApplicationStop → ApplicationStart → ValidateService
-
-## 5.4. systemd override (프로세스 실행 안정화)
-- 서비스 유닛 파일은 고정(불변)
-- 배포마다 override.conf만 갱신(가변)하여 “실행 대상(버전)”을 바꾼다
-
-# 6. 로그 및 헬스 체크 (빅뱅 배포 대비 변경점)
-
-## 6.1. 운영 방식 변화 요약
-
-- **로그 수집:** 서비스별 파일 로그 → systemd/journald 중심(표준화)
-- **배포 판정:** 사람이 수동 curl 확인 → CodeDeploy ValidateService에서 자동 판정
-- **프로세스 제어:** PID/포트 기반 → systemctl 기반(표준 인터페이스)
-
----
-
-## 6.2. 개발 환경 (Dev)
-
-### 로그 수집
-
-> **목표:** 디버깅/통합에 대한 빠른 확인 및 인스턴스 자원 절약
-
-- **수집 방식:** 애플리케이션 로그는 stdout 기반으로 systemd/journald에 수집 후 `journalctl`로 확인
+> 목표: 디버깅/통합에 대한 빠른 확인 및 인스턴스 자원 절약
+> 
+- **변경 전:** 로그 파일 직접 tail 확인
+- **변경 후:** 모든 로그를 stdout → journald로 수집
 - **로그 레벨 운영**
-  - 기본은 `INFO`
-  - 장애/이슈 재현 시에만 일시적으로 `DEBUG`로 상향 후 원복
+    - 기본은 `INFO`
+    - 장애/이슈 재현 시에만 일시적으로 `DEBUG`로 상향 후 원복
 - **필수 로그 항목(권장)**
-  - timestamp, log level, service(BE/AI), endpoint, latency(ms)
+    - timestamp, log level, service(BE/AI), endpoint, latency(ms)
 
-```bash
-journalctl -u bizkit-backend.service -f
-journalctl -u bizkit-ai.service -f
-```
-
-### 헬스 체크
+**헬스 체크**
 
 | 구성 요소 | 엔드포인트 |
 | --- | --- |
 | Spring Boot | GET `/actuator/health` |
 | FastAPI | GET `/ai/health` |
 | Next.js | GET `/healthz` |
-
 - 실패 시: 로그로 원인 분석 → 필요 시 직전 버전 롤백(자동/수동) 후 재확인
 
-## 6.3. 운영 환경 (Prod)
+### 3.7.3. 운영 환경 (Prod)
 
-### 로그 수집
+**로그 수집**
 
-> **목표:** 원인 추적 가능한 형태로 서비스 흐름 가시화 확보
-
+> 목표: 장애 발생 시 요청 흐름을 추적 가능한 형태로 확보
+> 
 - **구성 요소 별 로그 분류**
-  1. **OpenLiteSpeed 접근/에러 로그**: 외부 요청 단에서 4xx/5xx, 응답시간, 라우팅 문제 추적
-  2. **Spring Boot 앱 로그(systemd/journald)**: 비즈니스 로직/예외/외부 호출(AI/Redis) 추적
-  3. **FastAPI 앱 로그(systemd/journald)**: 모델 호출/처리시간/예외 추적
-- 문제 발생 시 흐름을 추적하기 위해 OLS에서 `X-Request-Id`를 생성하여 OLS → BE → AI 흐름에서 그대로 로깅(가능한 범위에서 적용)
-- (선택) 파일 로그가 필요한 경우 `logrotate`로 일 단위 보관 정책 적용
+    1. **OpenLiteSpeed 접근/에러 로그**: 외부 요청 단에서 4xx/5xx, 응답시간, 라우팅 문제 추적
+    2. **Spring Boot 앱 로그(systemd/journald)**: 비즈니스 로직/예외/외부 호출(AI/Redis) 추적
+    3. **FastAPI 앱 로그(systemd/journald)**: 모델 호출/처리시간/예외 추적
+- 요청 흐름 추적을 위해 **X-Request-Id** 기반 추적 적용 → OLS → BE → AI 흐름이 동일 식별자로 연결
+- 파일 로그가 필요한 경우 logrotate로 일 단위 보관
 
-### 헬스 체크
+**헬스 체크**
 
-#### (1) Liveness
+**(1) Liveness**
 
 | 구성 요소 | 엔드포인트 | 설명 |
 | --- | --- | --- |
@@ -179,35 +190,43 @@ journalctl -u bizkit-ai.service -f
 | FastAPI | GET `/ai/health` | uvicorn 상태 및 라우팅 확인 |
 | Next.js | GET `/healthz` | FE 프로세스 확인 |
 
-#### (2) Readiness
+**(2) Readiness**
 
 | 구성 요소 | 엔드포인트 | 설명 |
 | --- | --- | --- |
 | Spring Boot | GET `/api/ready` | DB/Redis 등 종속성 Ready 여부 |
 | FastAPI | GET `/ai/ready` | 모델 로드/초기화 완료 여부 |
 | Next.js | (미사용) | 현재 시점에 API 의존이 없어 필요 없음 |
-
-- 운영 기준
-  - **Liveness 실패:** 즉시 재기동/롤백 검토(서비스 중단 가능성 높음)
-  - **Readiness 실패:** 배포 실패 처리(ValidateService) + 롤백 우선
+- **Liveness 실패:** 즉시 재기동/롤백 검토(서비스 중단 가능성 높음)
+- **Readiness 실패:** 배포 실패 처리(ValidateService) + 롤백 우선
 
 ---
 
-# 7. 실패/알림 정책
+# 4. CodeDeploy 설정
 
-- CI/CD 실패 시 **Discord 알림**
-- Healthcheck 실패 시
-  - deploy 스크립트 내부에서 **직전 버전으로 자동 롤백 시도**
-  - CodeDeploy는 실패 처리되지만, 서비스 복구를 우선한다
+## 4.1 **IAM 구성**
+
+- CodeDeploy가 S3에서 bundle.zip 읽고 EC2에 배포하기 위해 필요함.
+
+## 4.2 EC2에서 수행되는 Hook 구성
+
+```yaml
+appspec.yml
+ ├── BeforeInstall → stop.sh
+ ├── Install       → deploy-fe.sh
+ ├── AfterInstall  → start.sh
+ └── Validate      → validate.sh (health check)
+```
 
 ---
 
-## 8. 페이지 링크
+# 5. 서비스 별 CI/CD
 
-- [[Frontend CI/CD (CodeDeploy)]]
-- [[Backend CI/CD (CodeDeploy)]]
-- [[AI CI/CD (CodeDeploy)]]
-- [[EC2 + CodeDeploy Runtime]]
-- [[Runbook - Deploy, Rollback, Troubleshooting|Runbook]]
+## 5.1. Frontend CI/CD
+- [Frontend CI/CD](FE-CI-CD-파이프라인)
 
----
+## 5.2 Backend CI/CD
+- [Backend CI/CD](Backend-CI-CD-(CodeDeploy))
+
+## 5.3 AI(FastAPI) CI/CD
+- [AI CI/CD](AI-CI-CD-(CodeDeploy))
