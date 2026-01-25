@@ -49,7 +49,7 @@ Release: v0.2.6
 
 ## 3. 전체 플로우(공통)
 
-```mermade
+```mermaid
 flowchart TD
   PR[PR 생성/업데이트] --> CI[CI: Build & Package]
   CI --> S3P[S3: premerge/<stage>/<release>/<sha> 업로드]
