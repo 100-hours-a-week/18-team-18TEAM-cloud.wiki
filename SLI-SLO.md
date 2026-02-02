@@ -1,6 +1,6 @@
-## 1. 서비스 현황 요약 (SLI/SLO 근거의 출발점)
+# 1. 서비스 현황 요약 (SLI/SLO 근거의 출발점)
 
-### 1.1 서비스 지역
+## 1.1 서비스 지역
 
 - 서비스 지역
     - 한국을 대상으로 함
@@ -11,7 +11,7 @@
 - 지표 설정
     - 성공률 뿐만이 아닌 Latency와 p95도 SLI로 추가
 
-### 1.2 주고객층 및 사용 시나리오
+## 1.2 주고객층 및 사용 시나리오
 
 - 주고객층
     - 개발자 (외부 팀/협력사/고객사와 협업이 잦은)
@@ -30,25 +30,25 @@
     - 업무 프로세스 중단 (채용 과정에서 후보자에 대한 조회 실패 시 일정 지연)
     - 데이터 신뢰도 하락 (리뷰와 리포트 작성 및 저장 실패 시 누락이 발생하여 채용 프로세스 품질 저하 및 재작업 비용 증가)
 
-### 1.3 핵심 유저 플로우(Core Flow)와 의존성
+## 1.3 핵심 유저 플로우(Core Flow)와 의존성
 
 - **Core Flow 목록 (SLO 계약 단위 / 본 문서의 기준 정의)**
     1. 명함 목록 조회 및 검색 (필요한 사람에게 연락 목적)
     2. 명함 상세 조회 (후보자에 대한 정보 획득 목적)
-    3. ~~육각 레포트 조회 (후보자에 대한 정보 획득 목적)~~
-    4. ~~리뷰 조회 (후보자에 대한 정보 획득 목적)~~
+    3. 육각 레포트 조회 (후보자에 대한 정보 획득 목적)
+    4. 리뷰 조회 (후보자에 대한 정보 획득 목적)
     5. QR 명함 공유/등록 (업무 흐름과 밀접한 연관성)
-- 주요 의존성
+- **주요 의존성**
     - DB (MySQL)
     - Cache (Redis)
     - 파일 저장소 (S3) 등
-- 단일 장애점(SPOF)/병목 가능 지점
+- **단일 장애점(SPOF) / 병목 가능 지점**
     - 단일 인스턴스 내에 OLS, Frontend, Backend, DB가 공존하여 **인스턴스 자체가 SPOF**
     - AI 요청은 **Spring Boot가 단일 진입점으로 수신 후 FastAPI(내부 AI 서비스)를 동기 호출**하여 처리하므로
         - Spring Boot 과부하/장애 시 AI 기능까지 함께 영향
         - FastAPI 지연 시 Spring Boot 요청 처리 리소스가 잠길 수 있어 병목/지연 전이 가능
 
-### 1.4 현재 운영/배포/관측 성숙도
+## 1.4 현재 운영/배포/관측 성숙도
 
 - 배포 방식
     - CodeDeploy 기반 단일 EC2 배포 구조(ASG/Blue-Green 미적용)
@@ -62,7 +62,7 @@
         - 요청 단위 구간 분해(Edge→Spring Boot→FastAPI/DB 등) 트레이싱은 현재 미구축 상태
 - 현재의 베이스라인 데이터 존재 여부
     - SLI/SLO 목표를 수치로 확정할 만큼의 베이스라인(정상 시 p95, 에러율, 포화 지표)이 축적되어 있지 않음
-    - M4에서 아래 항목을 베이스라인으로 확보
+    - SLI/SLO 설계에서 아래 항목을 베이스라인으로 확보하고자 함
         - Core Flow별 성공률/에러율
         - Core Flow별 latency(p95)
         - Host/DB/Redis/FastAPI/S3 포화/지연 지표(원인 분리용)
@@ -80,7 +80,7 @@
 
 ## 3. 핵심 유저 플로우 상세 및 우선순위
 
-> Core Flow 목록은 1.3에서 기준 정의했으며, 본 장에서는 여정/중요도 평가 기준만 기술한다.
+> Core Flow 목록은 1.3에서 기준 정의했으며, 본 장에서는 여정/중요도 평가 기준만 기술
 > 
 
 ### 3.1 User Journey Map
@@ -107,8 +107,7 @@
 ### 4.2 관측 지점(Measurement Point) 선택
 
 - 관측 지점 후보
-    - Edge(OLS) 기준: 사용자 요청 최초 진입 지점, Core Flow 기준 성공률/Latency(p95) 일관 측정
-    - Backend(Spring Boot) 기준: 처리시간 분리, DB/Cache/외부 호출 지연 분리
+    - Application(Spring Boot) 기준: Core Flow 기준 성공률/Latency(p95) 일관 측정, DB/Cache/외부 호출 지연 분리
     - FastAPI(AI) 기준: AI 처리시간/오류율 분리, 지연 전이 확인
     - Dependency(DB/Redis/S3) 기준: 의존성 지연/오류 측정
     - Host(인스턴스) 기준: 단일 인스턴스 포화 지표(CPU/메모리/IO/네트워크)
@@ -117,8 +116,8 @@
     - 조회 중심 + QR 등록, 성공률 외에 **Latency(p95)** 중요
     - Spring Boot 단일 진입점 + FastAPI 동기 호출 → 병목/지연 전이 가능
 - 결론(1차/2차 관측 전략)
-    - 1차(SLO 산출 기준): **Edge 기준 성공률 + Latency(p95)**
-    - 2차(원인 분석/병목 분리): Spring Boot/FastAPI/DB/Redis/S3/Host 지표 보강
+    - 1차(SLO 산출 기준): **Application(Micrometer) 기준 성공률 + Latency(p95)**
+    - 2차(원인 분석/병목 분리): FastAPI/DB/Redis/S3/Host 지표 보강
 
 ---
 
@@ -142,7 +141,7 @@
 > 공통 원칙: SLI는 Core Flow(1.3) 단위로 산출하며,
 > 
 > 
-> SLO 산출은 **Edge 기준**, 원인 분리는 **애플리케이션/의존성 지표**로 보강한다(4.2).
+> SLO 산출은 **Application 기준**, 원인 분리는 **의존성, Host 지표**로 보강
 > 
 
 ### 5.2.1 Availability SLI (Good/Total)
@@ -160,7 +159,7 @@
 ### 5.2.2 Latency SLI (p95/p99)
 
 - 정의
-    - 측정 지점: Edge 기준(4.2 결론)
+    - 측정 지점: Application 기준(4.2 결론)
     - 대상: Core Flow 요청
     - 지표: p95(기본), p99(보조)
 
@@ -185,7 +184,7 @@
     - READ: **Latency(p95) 우선**
     - WRITE: **Availability + Quality 우선(지연 보조)**
 - 단일 인스턴스 + 동기 호출로 지연 전염 가능
-    - SLO는 Edge 기준 결과 지표로 단순화
+    - SLO는 Application 기준 결과 지표로 단순화
     - 포화/의존성 지표는 진단용 SLI(SLI-only)
 
 ---
@@ -202,7 +201,7 @@
 
 ### 6.2 SLO 산출 기준
 
-- 측정 지점: **Edge(OLS) 기준**
+- 측정 지점: **Backend Application(Spring Boot) 기준**
 - 이유: 사용자 관점 결과를 단일 기준으로 고정(진단용 지표는 SLI-only)
 
 ### 6.3 V1 목표 수립 전제
@@ -228,7 +227,7 @@
     - Bad: `5xx`, `timeout`, `429`
     - `4xx`: 기본적으로 SLO 분모에서 제외
 - Latency SLO (p95)
-    - 측정 지점: Edge 기준
+    - 측정 지점: Application 기준
     - 대상: Core Flow 요청
     - 지표: p95(기본), p99(보조)
 - 집계 기간
@@ -242,7 +241,7 @@
 
 ### 6.7 플로우별 SLO
 
-| Core Flow | Availability SLO | Latency SLO(Edge) | 비고 |
+| Core Flow | Availability SLO | Latency SLO | 비고 |
 | --- | --- | --- | --- |
 | 명함 목록/검색 (READ) | **99.5%** | **90% < 500ms**, **99% < 1000ms** | READ, 업무시간 탐색/연속 조회 중심 |
 | 명함 상세 조회 (READ) | **99.5%** | **90% < 500ms**, **99% < 1000ms** | READ |
@@ -275,6 +274,8 @@
     - 베이스라인 축적 시 p99/Quality SLO/의존성 SLO 승격 여부 재검토
     - 배포 방식 개선(점진 배포/확장 등) 시 목표치 상향
 
+---
+
 # 7. Error Budget 정책
 
 ## 7.1 Error Budget 계산 방식
@@ -289,7 +290,7 @@
 
 - Error Budget 계산 기준 시간 정의
 
-### 7.2.1 ****Window 크기 정의
+### 7.2.1 Window 크기 정의
 
 > **Error Budget은 1주 단위로 운영**
 > 
@@ -298,7 +299,7 @@
 - 2주 기능 개발 + 1주 안정화 주기로 **기능 개발과 운영 안정화가 주 단위 피드백**으로 이어짐
 - Error Budget 소진율을 기반으로 다음 스프린트에서 기능 개발과 안정화 비중을 조정 가능
 
-### 7.2.2 ****Window 방식 정의
+### 7.2.2 Window 방식 정의
 
 > **Rolling Window 방식 선택**
 > 
@@ -318,7 +319,7 @@
 - 따라서 Partial Outage에 대한 별도 정책은 초기에는 적용하지 않음
 - 다만 1차 배포 및 운영 안정화 이후, Multi AZ와 무중단 배포으로 전환 시 Partial Outage 고려
 
-## 7.3 **상황별 Error Budget 정의**
+## 7.3 상황별 Error Budget 정의
 
 - 하나의 Measurement Window(1-week)를 기반으로 하되, 사용 패턴 및 비즈니스 중요도에 따라 Budget을 활용
 
@@ -328,7 +329,7 @@
 | **Work Budget** | 업무시간 (평일 09:00 ~ 19:00 KST) | 업무 흐름 중단 방지 |
 | **Spike Budget** | 컨퍼런스/밋업/면접 데이 등 이벤트성 급증 상황  | 사용자의 도입 및 전환 순간으로 즉각적인 안정성 대응 필요 |
 
-## **7.4 Error Budget 활용 목적**
+## 7.4 Error Budget 활용 목적
 
 Error Budget은 단순 모니터링 지표가 아닌, 기능 출시 속도와 **서비스 안정성** 간의 트레이드오프를 조절하는 운용 지표로 활용
 
@@ -341,7 +342,7 @@ Error Budget은 단순 모니터링 지표가 아닌, 기능 출시 속도와 **
 
 이로 인해, 기능 개발 속도를 유지하면서도 안정성을 확보와 품질 실패에 따른 업무 흐름 중단을 최소화
 
-## **7.5 Error Rate 도입 및 활용**
+## 7.5 Error Rate 도입 및 활용
 
 - Error Budget은 **소진 기반 사후 측정**이기 때문에 소진되기 전의 악화는 감지가 어려움
 - 또한, 업무시간 Spike 같은 단기 악화에 취약하고 이벤트성 트래픽 대응이 늦게 됨
@@ -355,7 +356,7 @@ error_rate        = bad / total
 burn_rate         = error_rate / error_budget_rate
 ```
 
-### **7.5.1 Error Rate 도입 목적**
+### 7.5.1 Error Rate 도입 목적
 
 | **목적** | **설명** |
 | --- | --- |
@@ -437,3 +438,216 @@ burn_rate         = error_rate / error_budget_rate
     - Window의 1/2~1/10 시점에 소진으로 단기간 가속 발생
 - BurnRate ≥ 10
     - 하루도 버티지 못하는 상태이며 Page 대상
+
+---
+
+# 8. Telemetry 구축
+
+## 8.1 측정 계층 정의
+
+### 8.1.1 Core API
+
+- SLO에서 정의한 Core Flow 기준으로 아래 API를 **Application 기준**에서 측정
+
+| **Core Flow** | **예시 엔드포인트(초안)** | **목적** |
+| --- | --- | --- |
+| 명함 목록 조회/검색 (READ) | GET /api/cards (검색 파라미터 포함) | 연락/후보자 탐색 |
+| 명함 상세 조회 (READ) | GET /api/cards/{cardId} | 후보자 상세 정보 확인 |
+| QR 명함 공유/등록 (WRITE) | POST /api/cards/share 또는 POST /api/cards | QR로 상대에게 전달 + 신규 등록 |
+- **측정 항목**
+    - 전체 요청 수
+    - 요청의 성공/실패 여부
+    - 요청의 Application 기준 Latency
+
+### 8.1.2 **서비스 의존성**
+
+| **종류** | **컴포넌트** | **대표 역할** |
+| --- | --- | --- |
+| DB | MySQL | 명함/유저/리뷰 등 영속 데이터 저장 |
+| Cache | Redis | 리프레시 토큰 저장 |
+| File Storage | S3 (또는 호환 스토리지) | 프로필, 명함 이미지/첨부 파일 저장 |
+| AI Service | FastAPI 기반 내부 AI 서비스 | 직무 분석 |
+- **측정 항목**
+    - 요청/쿼리 Latency
+    - 에러/타임아웃 비율
+    - 커넥션/리소스 포화 정도
+
+### 8.1.3 Host/Infra
+
+- 지연/에러는 단지 코드/쿼리 문제뿐만 아니라 **CPU, 메모리, 네트워크, 디스크 포화**로도 발생
+- 그래서 운영 관점에서 추가적으로 Host 지표를 측정
+- 이를 통해 Burn Rate/Latency 악화 시 RCA 빠르게 파악 가능
+- 측정 대상
+    - 단일 EC2 인스턴스 (현재 구조에서 SPOF)
+    - OS/네트워크/디스크 레벨
+- **측정 항목**
+    - CPU 사용률
+    - 메모리 사용률 및 여유 메모리
+    - 네트워크 송수신량/에러
+    - 디스크 IO 시간 및 대기율
+
+# **8.2 측정 방식 개요**
+
+| **구분** | **도구** | **역할** |
+| --- | --- | --- |
+| Metrics | Prometheus | SLI/SLO, Error Budget, Burn Rate 계산 |
+| Logs | Loki | 실패/지연 요청의 맥락 분석, RCA |
+| Tracing | (선택 전) | Edge→API→DB/Redis/AI 구간별 병목 추적 |
+- 현재 Tracing은 구축하지 않지만, 필요 시 추가적으로 구축할 예정
+
+## **8.3 Core API 측정**
+
+- Availability SLI (Good/Total), Latency SLI (p95/p99), Error Rate, Error Budget, Burn Rate 을 계산할 수 있어야 함
+- 그렇기 위해서는 요청 카운터와 Latency Histogram이 필요
+
+### 8.3.1 Core Flow 테이블
+
+| **flow_id** | **method** | **path_template** | 비고 |
+| --- | --- | --- | --- |
+| wallet_list | GET | /api/wallets | 명함 목록검색 |
+| card_list | GET | /api/cards | 사용자 별 명함 조회 |
+| qr_register | POST | /api/wallets | QR 명함 등록 (WRITE) |
+| qr_share | GET | (정의 예정) | QR 명함 공유 |
+| chart | GET | (정의 예정) | 차트 조회 |
+| review | GET | (정의 예정) | 리뷰 조회 |
+
+### 8.3.2 **요청 카운터**
+
+**목적**
+
+- 요청 카운터는 Core Flow 기준으로 **전체 요청 수와 성공/실패 여부를 판정**하기 위한 기본 메트릭
+- 이를 통해, Availability SLI 와 Error Budget, Burn Rate를 지표 계산
+
+**측정 위치**
+
+- 현재 단일 인스턴스 구조
+- Spring Micrometer 기준으로 측정
+
+**메트릭 개요**
+
+- **http_requests_total** 메트릭을 수집
+- path_template은 query string 및 path parameter를 제거한 정규화된 형태를 사용
+
+| **라벨** | **이유** |
+| --- | --- |
+| flow | Core Flow 단위 |
+| status | HTTP status code 문자열 |
+| status_class | floor(status/100) + "xx" |
+| spike | spike 구분 |
+| method | GET/POST 구분 필요 |
+| env | 환경 별 |
+| outcome | success/error/timeout/latency_violation ⇒ SLI/EB 판정용 |
+- outcome은 exporter에서 status, timeout 여부, flow별 latency threshold(T)를 조합해 산출(2xx라도 T 초과 시 latency_violation)
+
+### 8.3.3 Latency Histogram
+
+- Core Flow별 Latency SLI(p95/p99) 계산
+- Latency violation 판정 및 Error Budget 소모 계산
+
+**측정 위치**
+
+- Spring Micrometer 기준으로 측정
+
+**메트릭**
+
+- http_request_duration_seconds_bucket 메트릭 수집
+
+| **라벨** | **이유** |
+| --- | --- |
+| flow | 각 Core Flow 별 p95 계산 |
+| method | GET/POST |
+| env | 환경 분리 |
+| spike | spike 구분 |
+| le  | Histogram bucket의 상한값 (Prometheus 자동 생성 라벨, p95/p99 계산에 사용) |
+
+## 8.4 의존성 측정
+
+| 의존성 | 측정 목적 | 측정 방식 |
+| --- | --- | --- |
+| MySQL | 쿼리 지연, 커넥션 포화 | mysqld_exporter 활용 |
+| Redis | 캐시 지연, 타임아웃 | redis_exporter |
+| S3 | 파일 접근 지연/실패 | 애플리케이션 메트릭 |
+| FastAPI(AI) | 동기 호출 지연 전이 | 애플리케이션 메트릭 |
+| QR 생성 라이브러리 | QR 생성 지연/실패 (동기 처리, 사용자 체감 영향) | 애플리케이션 메트릭 |
+
+**MySQL**
+
+| **진단 항목** | **메트릭 예시** | **이유** |
+| --- | --- | --- |
+| 커넥션 포화 | mysql_global_status_threads_connected, mysql_global_variables_max_connections | 연결 증가/포화 감지 |
+| 연결 실패 | mysql_global_status_aborted_connects | 인증/네트워크/자원 부족 |
+| 쿼리 지연(간접) | mysql_global_status_slow_queries | 슬로우 증가 시 DB 병목 가능 |
+| InnoDB 락 병목 | mysql_global_status_innodb_row_lock_time, ..._innodb_row_lock_waits | 락 경합이 지연의 주요 원인 |
+| 버퍼/IO 압박(선택) | mysql_global_status_innodb_buffer_pool_reads, ..._reads_requests | 디스크 타고 있나? |
+
+**Redis**
+
+| **진단 항목** | **메트릭 예시** | **이유** |
+| --- | --- | --- |
+| 클라이언트 연결 수 | redis_connected_clients | saturation/커넥션 폭증 |
+| 메모리 압박(추천) | redis_memory_used_bytes, redis_memory_max_bytes | eviction/latency 악화 선행 |
+| 명령 처리 지연(가능하면) | redis_command_call_duration_seconds_bucket (exporter 지원 시) | latency 원인 |
+| 타임아웃/에러(앱에서 수집 추천) | redis_timeout_total, redis_errors_total | “클라이언트 관점”이 더 정확 |
+
+**애플리케이션 메트릭**
+
+- Micrometer로 메트릭을 기록하고 Prometheus registry로 노출
+- 노출 엔드포인트: `/actuator/prometheus`
+- **Meter 타입**
+    - Counter: 성공/실패/timeout 횟수
+    - Timer(Histogram): 지연 시간 분포(p95/p99) 확인
+- Counter 메트릭
+
+| **라벨** | **Meter 타입** | **이유** |
+| --- | --- | --- |
+| dependency | counter | 의존성 종류 (s3, fastapi, qr) |
+| operation | counter | 동작 정의 (upload, download, presign, analyze, generate) |
+| outcome | counter | 성공/실패/타임아웃 분리(RCA)|
+| env | counter | 환경 분리 |
+| dependency | Timer(Histogram) | 어떤 의존성인지 |
+| operation | Timer(Histogram) | 동작 별 지연 비교 |
+| le | Timer(Histogram) | **Prometheus가 Histogram bucket에 자동 부여** (p95/p99 계산에 사용) |
+
+# 8.5 메트릭 수집
+
+### 8.5.1 웹 서버로의 한계
+
+- 현재 웹서버로 OLS(OpenLiteSpeed)를 사용
+- OLS 를 활용한 메트릭 수집의 한계
+    - OpenLiteSpeed는 요청 처리 성능 측면에서는 적절했으나, Observability 관점에서 **표준화된 메트릭 노출 구조가 부족**
+    - Prometheus Exporter는 .rtreport 기반의 **집계 지표**만 제공
+        - vhost / backend / connection 단위 중심
+    - **Flow(path_template) 단위 요청 분해 불가**
+    - **Latency histogram 미제공**
+        - p95 / p99 계산 불가
+        - 2xx 응답이라도 latency 초과 시 Bad로 판단하는 SLO 정의 불가
+    - Prometheus relabeling으로 env/instance/vhost 같은 정적 라벨 추가는 가능하나, 요청 단위 path_template/flow 라벨 생성은 불가
+
+### 8.5.2 애플리케이션 레벨에서의 메트릭 수집
+
+- Edge 관측을 포기하고 **애플리케이션 중심 관측으로 판단 전환**
+- Spring Boot 기반 애플리케이션에서
+    
+    **Micrometer + Prometheus 조합을 활용한 메트릭 수집**으로 전환
+    
+- 정확한 Latency SLI 측정을 위해 활용
+- Histogram 기반 메트릭 제공으로**p95/p99 SLI 산출 가능**
+
+| **위치** | **장점** | **단점** |
+| --- | --- | --- |
+| OLS | 실제 사용자 기준 | Flow 구분 못함 |
+| Spring | Flow/Controller 기준 | 네트워크 포함 안 됨 | - Spring Micrometer 기반 관측을 통해 다음과 같은 **의존성 지연까지 함께 측정 가능** <br> - 데이터베이스 쿼리 지연 <br> - Redis timeout 및 latency <br> - S3 업로드 지연 시간 <br>
+- 외부 API 호출 지연 |
+
+### 8.5.3 **메트릭 수집 및 활용 흐름**
+
+1. **Flow Resolver**
+    - 요청을 비즈니스 단위 Flow(path_template)로 매핑
+2. **Micrometer**
+    - Flow 기준 latency / error / count 메트릭 생성
+    - Histogram 기반 지표 제공
+3. **Prometheus**
+    - 애플리케이션 메트릭 수집
+4. **Grafana**
+    - p95 / p99 계산
+    - SLI/SLO 대시보드 구성 및 시각화
