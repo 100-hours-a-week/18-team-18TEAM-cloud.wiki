@@ -30,6 +30,7 @@ V3 |   | 3/9 ~ 3/22(2주)
 - [Repository & Branch 전략](레포지토리-및-브랜치-전략)
 - [컨벤션](Convention)
 - [Release & Versioning 정책](Release-&-Versioning-정책)
+- [VPN 구축](VPN-구축)
 
 <br>
 
