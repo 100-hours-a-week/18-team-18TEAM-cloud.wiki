@@ -30,7 +30,7 @@
 
 ## 3. ReleaseID 생성 규칙
 
-- ReleaseID는 **semantic-release가 생성하는 Git Tag(`vX.Y.Z`)**를 단일 기준으로 한다.
+- ReleaseID는 semantic-release가 생성하는 Git Tag(`vX.Y.Z`)를 단일 기준으로 한다.
 - 원칙
     - 동일 ReleaseID는 **단 한 번만 발행(publish)** 된다.
     - 릴리즈가 발행되지 않은 커밋은 `releases/` 영역에 아티팩트를 만들지 않는다(rollback 대상 아님).
