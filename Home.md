@@ -21,6 +21,7 @@ V3 |   | 3/9 ~ 3/22(2주)
 2. [CI 전략](2단계-CI(지속적-통합)-파이프라인-구축-설계)
 3. [CD 전략](3단계-CD-설계)
 4. [Container 도입](4단계-Docker-Container)
+5. [Kubeadm 도입](5단계-Kubeadm)
 
 <br>
 
