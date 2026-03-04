@@ -133,7 +133,7 @@ v3는 단순 read 확장이 아니라 **CPU 집약적 검색**, **세션 기반 
 
 ### 5.2 올릴 서비스 / 안 올릴 요소
 
-| 기술 스택 | 전환 결정 | 전환하지 않는 이유 |
+| 기술 스택 | 전환 결정 | 이유 |
 | --- | :---: | --- |
 | FE/BFF(Next.js) | O | 서비스 단위 확장 필요 |
 | BE(Spring) | O | 서비스 단위 확장 필요 |
@@ -141,7 +141,7 @@ v3는 단순 read 확장이 아니라 **CPU 집약적 검색**, **세션 기반 
 | AI-Worker | O | 큐 적체 기반 자동 확장(KEDA) |
 | AI-Model | O | 모델 워크로드 분리/확장 필요 |
 | Redis | X | v3 이후 Redis는 **세션 스토어 목적**. Sentinel 기반 Master–Replica로 충분하며, K8s 내부 운영 시 PV/재스케줄/DNS/업그레이드/복구 절차 등 운영 포인트가 증가. 규모 대비 효용 제한적 |
-| MySQL | X | Master–Replica 운영 시 Failover/Promotion, replication lag, PV 재부착 RTO, 백업/PITR 등 운영 책임 증가. prod에서는 RDS/Aurora 등 관리형 활용이 안정적 |
+| MySQL | X | Master–Replica 운영 시 Failover/Promotion, replication lag, PV 재부착 RTO, 백업/PITR 등 운영 책임 증가. |
 | VectorDB(Milvus) | X | etcd+minio 포함 다중 컴포넌트 운영 복잡도 증가, IO/메모리 민감, 인덱스 재빌드 비용 큼 |
 | Kafka + Debezium | X | broker 증설은 partition/reassignment 등 운영 작업 필요. 장애가 즉시 서비스 장애로 이어지지 않으며 현재는 독립 운영 |
 | PLG 스택 | O | 서비스 디스커버리/라벨 기반 수집 자동화 |
@@ -171,17 +171,3 @@ v3는 단순 read 확장이 아니라 **CPU 집약적 검색**, **세션 기반 
 
 ---
 
-## 7. 목표 아키텍처(작성 예정)
-- 7.1 클러스터 구성(환경 분리 포함)
-- 7.2 통신 구조(내부/외부 트래픽 흐름)
-- 7.3 핵심 구성요소(Ingress/LB, 네임스페이스, 정책)
-
----
-
-## 8. 사이징 & 비용(가설 검증 핵심)
-
-### 8.0 가정
-- SLO: p95 ≤ 500ms
-- 목표 피크 트래픽: 600 RPS
-- 멀티 AZ: 2 AZ
-- 장애 여유: N+1(노드 1대 장애 허용)
