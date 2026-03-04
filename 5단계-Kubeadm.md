@@ -167,3 +167,89 @@ v3는 단순 read 확장이 아니라 **CPU Burst**, **세션 기반 채팅**, *
 
 ---
 
+## 7. 노드 사이징 설계
+
+1) **확정 전제**
+- SLO: p95 ≤ 500ms
+- 목표 피크 트래픽: 600 RPS
+- 트래픽 비중: 일반 60% / 채팅 30% / 검색 10%
+- AI-model의 GPU/대형모델 전환 계획 없음
+- 멀티 AZ: 2 AZ
+- 장애 여유: N+1(노드 1대 장애 허용)
+
+2) 서버 별 메모리/Disk 사용률
+| Host | Instance | AZ | Mem Used % | Mem Avail % | Disk Used % |
+| --- | --- | --- | --- | --- | --- |
+| prod-fe-a | t2.small | ap-northeast-2a | 31.11 | 68.89 | 54.69 |
+| prod-fe-c | t2.small | ap-northeast-2c | 31.47 | 68.53 | 51.73 |
+| prod-be-1 | t4g.small | ap-northeast-2a | 63.91 | 36.09 | 19.17 |
+| prod-be-2 | t4g.small | ap-northeast-2a | 63.13 | 36.87 | 19.17 |
+| prod-ai-1 | t4g.small | ap-northeast-2a | 36.22 | 63.78 | 38.62 |
+| prod-ai-2 | t4g.small | ap-northeast-2a | 37.41 | 62.59 | 38.73 |
+| 10.0.2.15 (AI-model) | t4g.large | ap-northeast-2a | 15.28 | 84.72 | 23.92 |
+| prod-metrics | t3.small | ap-northeast-2a | 42.20 | 57.80 | 32.03 |
+| prod-mysql | r6g.large | ap-northeast-2a | 6.02 | 93.98 | 15.26 |
+| prod-redis | r6g.medium | ap-northeast-2a | 6.65 | 93.35 | 72.62 |
+<br />
+- FE `next-server`: 약 `5.8% ~ 5.9%`
+- BE `java -jar app.jar`: 약 `33.5% ~ 35.2%`
+- AI API `uvicorn:8000`: 약 `3.8% ~ 4.4%`
+- AI Worker `python run_worker.py`: 약 `2.9%`
+- AI-model `uvicorn:8001`: 약 `10.5%`
+- Metrics `prometheus`: 약 `9.6%` (해당 호스트 기준 상위)
+| 기술 스택 | 전환 결정 | Stateless | CPU 집약 | 메모리 집약 | IO 집약 |
+| --- | --- | --- | --- | --- | --- |
+| FE(Next.js) | O | O | X | X | O |
+| BE(Spring) | O | O | O | O | O |
+| AI (FastAPI) | O | O | O | O | O |
+| AI-Worker | O | O | O | X | O |
+| AI-Model | O | O | O | O | X |
+| PLG 스택 (Prometheus, Loki, Grafana) | O | X | X | O | O |
+
+3) **확장 방식(스케일 아웃 vs 업) 결정**
+  - 스케일 아웃 선정
+  - BE 메모리 사용률이 이미 약 63% 수준이라 노드 업만으로는 tail latency/장애 여유 확보가 불리함.
+  - 또한, 비용이 3주에 40만원 잔여, Buffer를 두고 1주에 10만원의 운영 비용 소진해야함
+  - 그렇기 때문에 트래픽이 작을 때 최소 비용을 두는 것이 목표
+
+4) 노드 풀 / Namespace 분리
+- 노드 풀
+| 노드 풀 | 분리 이유 |
+| --- | --- |
+| `app-pool` | 사용자 요청의 핵심 경로이며 SLO 민감도가 가장 높음 |
+| `ai-pool` |  AI 계열을 하나의 운영 도메인으로 묶어 초기 운영 복잡도 감소 |
+| `system-pool` | 클러스터 필수 컴포넌트 보호를 위해 일반 앱과 물리적으로 분리 |
+| `observability-pool` | Prometheus/Loki는 상태성/디스크 IO 성격이 강해 앱 트래픽과 분리하는 것이 안정적 |
+<br />
+- Namespace
+| Namespace | 주요 워크로드 | 기본 NodePool |
+| --- | --- | --- |
+| `prod-system` | ingress, coredns, metrics-server, cni | `system-pool` |
+| `prod-app` | FE, BE | `app-pool` |
+| `prod-ai` | AI API, AI Worker, AI Model | `ai-pool`  |
+| `prod-observability` | Prometheus, Loki, Grafana, exporters | `observability-pool` |
+| `dev` | 개발용 단일 컨테이너 | app-pool |
+
+5) 리소스 요청/제한(requests/limits) 과 메모리 여유 전략
+- 결론: **초기 보수 배치 후 실측 기반 재조정 + 노드 메모리 여유 20% 고정 적용**.
+    - FE: `300m/512Mi` ~ `700m/1Gi`
+    - BE: `700m/1.2Gi` ~ `1500m/2Gi`
+    - AI API: `500m/800Mi` ~ `1200m/1.5Gi`
+    - AI Worker: `400m/700Mi` ~ `1000m/1.2Gi`
+    - AI Model: `800m/2Gi` ~ `1800m/4Gi`
+- 메모리 최종 적용안(시작노드 `app 2 / ai 2` 기준)
+    | 서비스 | Memory Request | Memory Limit | 비고 |
+    | --- | --- | --- | --- |
+    | FE | `384Mi` | `768Mi` | Next.js 경량 워크로드 기준 |
+    | BE (Spring) | `900Mi` | `1536Mi` | JVM GC/버스트 반영 |
+    | AI API | `700Mi` | `1400Mi` | 채팅/검색 혼합 부하 반영 |
+    | AI Worker | `512Mi` | `1024Mi` | 비동기 작업 전용 |
+    | AI Model | `1536Mi` | `3072Mi` | 모델 로딩/추론 메모리 변동 반영 |
+
+6) 결론:
+    - 시작 노드풀은 `system 1 / app 2 / ai 2 / observability 1`로 운영 시작
+    - HPA + Cluster Autoscaler로 부하 시 `app 5 / ai 3`까지 자동증설되면 `cost-first(min)` 수용 가능
+    - 동작 순서: `app 2대`에서 먼저 파드 배치 -> 미배치(`Pending`) 발생 -> 노드 자동증설 -> `app 5대` 도달 시 최소 파드 전량 수용
+    - limits  관점:
+        - `limits` 합계는 `requests`보다 크게 두는 것이 일반적이며, 합계가 노드 총량을 초과해도 설정 자체는 가능
+        - 다만 동시 burst 시 CPU throttling/메모리 압박이 발생할 수 있으므로, 한 주 실측 후 limit/request 비율 재조정 필요
