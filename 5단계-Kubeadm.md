@@ -177,7 +177,8 @@ v3는 단순 read 확장이 아니라 **CPU Burst**, **세션 기반 채팅**, *
 - 멀티 AZ: 2 AZ
 - 장애 여유: N+1(노드 1대 장애 허용)
 
-2) 서버 별 메모리/Disk 사용률
+2) 서버 별 메모리/Disk 사용률   
+
 | Host | Instance | AZ | Mem Used % | Mem Avail % | Disk Used % |
 | --- | --- | --- | --- | --- | --- |
 | prod-fe-a | t2.small | ap-northeast-2a | 31.11 | 68.89 | 54.69 |
@@ -190,13 +191,15 @@ v3는 단순 read 확장이 아니라 **CPU Burst**, **세션 기반 채팅**, *
 | prod-metrics | t3.small | ap-northeast-2a | 42.20 | 57.80 | 32.03 |
 | prod-mysql | r6g.large | ap-northeast-2a | 6.02 | 93.98 | 15.26 |
 | prod-redis | r6g.medium | ap-northeast-2a | 6.65 | 93.35 | 72.62 |
-<br />
+
+
 - FE `next-server`: 약 `5.8% ~ 5.9%`
 - BE `java -jar app.jar`: 약 `33.5% ~ 35.2%`
 - AI API `uvicorn:8000`: 약 `3.8% ~ 4.4%`
 - AI Worker `python run_worker.py`: 약 `2.9%`
 - AI-model `uvicorn:8001`: 약 `10.5%`
-- Metrics `prometheus`: 약 `9.6%` (해당 호스트 기준 상위)
+- Metrics `prometheus`: 약 `9.6%` (해당 호스트 기준 상위)  
+
 | 기술 스택 | 전환 결정 | Stateless | CPU 집약 | 메모리 집약 | IO 집약 |
 | --- | --- | --- | --- | --- | --- |
 | FE(Next.js) | O | O | X | X | O |
@@ -206,6 +209,8 @@ v3는 단순 read 확장이 아니라 **CPU Burst**, **세션 기반 채팅**, *
 | AI-Model | O | O | O | O | X |
 | PLG 스택 (Prometheus, Loki, Grafana) | O | X | X | O | O |
 
+
+
 3) **확장 방식(스케일 아웃 vs 업) 결정**
   - 스케일 아웃 선정
   - BE 메모리 사용률이 이미 약 63% 수준이라 노드 업만으로는 tail latency/장애 여유 확보가 불리함.
@@ -213,22 +218,26 @@ v3는 단순 read 확장이 아니라 **CPU Burst**, **세션 기반 채팅**, *
   - 그렇기 때문에 트래픽이 작을 때 최소 비용을 두는 것이 목표
 
 4) 노드 풀 / Namespace 분리
-- 노드 풀
+- 노드 풀  
+
 | 노드 풀 | 분리 이유 |
 | --- | --- |
 | `app-pool` | 사용자 요청의 핵심 경로이며 SLO 민감도가 가장 높음 |
 | `ai-pool` |  AI 계열을 하나의 운영 도메인으로 묶어 초기 운영 복잡도 감소 |
 | `system-pool` | 클러스터 필수 컴포넌트 보호를 위해 일반 앱과 물리적으로 분리 |
 | `observability-pool` | Prometheus/Loki는 상태성/디스크 IO 성격이 강해 앱 트래픽과 분리하는 것이 안정적 |
-<br />
-- Namespace
+
+
+- Namespace  
+
 | Namespace | 주요 워크로드 | 기본 NodePool |
 | --- | --- | --- |
 | `prod-system` | ingress, coredns, metrics-server, cni | `system-pool` |
 | `prod-app` | FE, BE | `app-pool` |
 | `prod-ai` | AI API, AI Worker, AI Model | `ai-pool`  |
 | `prod-observability` | Prometheus, Loki, Grafana, exporters | `observability-pool` |
-| `dev` | 개발용 단일 컨테이너 | app-pool |
+| `dev` | 개발용 단일 컨테이너 | app-pool |  
+
 
 5) 리소스 요청/제한(requests/limits) 과 메모리 여유 전략
 - 결론: **초기 보수 배치 후 실측 기반 재조정 + 노드 메모리 여유 20% 고정 적용**.
