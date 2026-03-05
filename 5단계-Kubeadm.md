@@ -262,3 +262,129 @@ v3는 단순 read 확장이 아니라 **CPU Burst**, **세션 기반 채팅**, *
     - limits  관점:
         - `limits` 합계는 `requests`보다 크게 두는 것이 일반적이며, 합계가 노드 총량을 초과해도 설정 자체는 가능
         - 다만 동시 burst 시 CPU throttling/메모리 압박이 발생할 수 있으므로, 한 주 실측 후 limit/request 비율 재조정 필요
+
+## 8. 사이징 & 비용
+
+> 목표: kubeadm 기반 K8s 클러스터를 구성하고, v3 목표 트래픽(600 RPS)에서 **HPA + Cluster Autoscaler(ASG 연동)**로 피크 대응이 가능하도록 “최소 운영 가능” 기준을 정의한다.  
+> 전제: **AI-Model은 K8s 범위에서 제외(별도 인스턴스 유지)**  
+> (즉, `prod-ai`는 AI API/Worker까지만 K8s로 올리고, 모델은 VPC 내부 별도 인스턴스로 호출)
+
+---
+
+### 8.1 확정 전제
+- SLO: p95 ≤ 500ms / 검색 p95 ≤ 800ms / 채팅 p95 ≤ 1.2s / 5xx < 0.1%
+- 목표 피크 트래픽: 600 RPS
+- 멀티 AZ: 2 AZ
+- 장애 여유: N+1(노드 1대 장애 허용)
+- 구축 방식: kubeadm 직접 구축(관리형 EKS 미사용)
+- 확장 방식:
+  - 파드 확장: HPA/KEDA
+  - 노드 확장: **ASG + Cluster Autoscaler**
+    - HPA가 파드를 늘렸는데 노드가 부족해 `Pending`이 발생하면, CA가 ASG를 스케일아웃하여 노드를 추가한다.
+
+---
+
+### 8.2 베이스라인 기반 리소스 가정(requests/limits)
+
+#### 8.2.1 현재 베이스라인(메모리 점유율 → request 산정 근거)
+현재 프로세스 메모리 점유율(% of host RAM):
+- FE next-server: ~5.8~5.9% (2Gi 기준 약 120Mi)
+- BE java: ~33.5~35.2% (2Gi 기준 약 700Mi)
+- AI API uvicorn: ~3.8~4.4% (2Gi 기준 약 80Mi)
+- AI Worker: ~2.9% (2Gi 기준 약 60Mi)
+- Metrics prometheus: ~9.6% (2Gi 기준 약 200Mi)
+
+#### 8.2.2 Memory request/limit 산정 규칙(초기값, 의문 방지용)
+- **정규화(올림) 규칙**
+  - `ceil(x / 64Mi) × 64Mi` 형태로 **64Mi 단위로 올림**해 request를 표준화한다.
+  - 이유: request 값을 일정 단위로 맞추면 리뷰/튜닝/운영이 단순해짐.
+
+- **FE/AI(API/Worker) (Non-JVM)**
+  - `mem_request = ceil((관측 RSS × 3) / 64Mi) × 64Mi`
+  - `mem_limit = mem_request × 2`
+  - 이유: Node/Python 계열은 RSS가 작게 보이더라도 in-flight/버퍼로 순간 상승이 있어 초기에는 넉넉히 잡는 편이 안전
+
+- **BE(Spring/JVM)**
+  - `mem_request = ceil((관측 RSS × 1.3) / 64Mi) × 64Mi`
+  - `mem_limit = 1.5Gi 내외`로 시작(컨테이너 limit 기반으로 JVM heap 상한을 제어)
+  - 이유: JVM은 heap/GC 특성상 RSS 기반 ×3은 과대 예약이 되기 쉬움. 컨테이너 limit과 JVM 옵션으로 상한을 관리하고 request는 working set 중심으로 시작
+
+- **Observability(Prometheus 등)**
+  - `mem_request = ceil((관측 RSS × 3) / 64Mi) × 64Mi`
+  - `mem_limit = mem_request × 2`
+  - 추가로 retention/스크랩 범위를 비용/자원 상한으로 제어
+
+> 용어:
+> - **RSS**: 프로세스가 실제로 RAM에서 점유하는 물리 메모리(Resident Set Size)
+> - **in-flight**: 처리 중(응답 완료 전)인 동시 요청 수. 증가 시 버퍼/객체로 메모리 사용이 순간적으로 튐.
+> - **ceil**: 올림 함수(부족하지 않게 다음 단위로 올림)
+
+#### 8.2.3 서비스별 requests/limits (AI-Model 제외 반영)
+| 서비스 | CPU request | CPU limit | Mem request | Mem limit | 근거 요약 |
+|---|---:|---:|---:|---:|---|
+| BFF (Next.js) | 300m | 700m | 384Mi | 768Mi | 120Mi×3≈360Mi → 64Mi 올림=384Mi |
+| BE (Spring) | 900m | 1500m | 896Mi | 1536Mi | 700Mi×1.3≈910Mi → 64Mi 정규화(896Mi) + JVM 여유 |
+| AI API (FastAPI) | 500m | 1200m | 512Mi | 1024Mi | RSS는 작지만 in-flight/버퍼 여유로 512Mi부터 시작 |
+| AI Worker | 400m | 1000m | 512Mi | 1024Mi | 비동기 작업 특성상 적체/버스트 여유 |
+| PLG/Ingress(대략) | 600m | 1200m | 768Mi | 1536Mi | prometheus 200Mi×3≈600Mi → 운영 여유 반영 |
+
+---
+
+### 8.3 파드 수(초기 운영용 min/max)
+
+> 600 RPS를 “상시 min”으로 모두 커버하면 상시 비용이 증가한다.  
+> 따라서 예산 내에서는 **상시(min) 최소 운영 + 피크는 HPA로 scale-out**, 노드는 **CA로 scale-out**하는 구조를 기본으로 둔다.
+
+- FE/BFF: min 2, max 8
+- BE: min 4, max 16
+- AI API: min 2, max 6
+- AI Worker: min 0~1, max 6
+- PLG/Ingress: 고정(1개)
+
+---
+
+### 8.4 노드 사이징(상시 3노드 + 피크 자동 확장)
+
+#### 8.4.1 상시(베이스라인) 노드: 3노드 stacked kubeadm
+- 예산 30만원에서 N+1(노드 1대 장애)을 만족하려면 **최소 3노드**가 필요
+- control-plane을 별도 3대(HA)로 분리하면 worker까지 더 필요해 예산 초과 위험이 큼
+- 따라서 초기에는 **3노드 stacked(control-plane + worker 겸용)** 으로 시작
+
+#### 8.4.2 상시 노드 스펙(추천)
+- `t4g.large (2 vCPU, 8Gi)` × 3
+- headroom 20% 적용 시 allocatable 가정:
+  - 1노드: `1.6 vCPU / 6.4Gi`
+  - 3노드 합: `4.8 vCPU / 19.2Gi`
+
+#### 8.4.3 상시(min) 수용 가능성(주의점)
+예: FE2 / BE4 / AI API2 / Worker0 / PLG1 기준 CPU request 합계:
+- FE 0.3×2=0.6 + BE 0.9×4=3.6 + AI 0.5×2=1.0 + PLG 0.6=0.6
+→ 총 **5.8 vCPU** (상시 3노드 allocatable 4.8 vCPU 초과)
+
+**해석**
+- “상시 3노드 고정”을 유지하려면 아래 중 하나를 적용해야 함:
+  1) **BE min=3으로 시작**(예산 우선) + 피크는 HPA/CA로 흡수  
+  2) ASG minSize를 4로 올려 상시 비용 증가(안정성 우선)
+
+> 권장(월 30만원 제약): 초기 운영은 **BE min=3**으로 시작하고 1~2주 실측 후 조정
+
+#### 8.4.4 피크 확장(ASG + Cluster Autoscaler)
+- HPA가 maxReplicas까지 확장
+- 노드 부족으로 `Pending` 발생 시 CA가 ASG를 스케일아웃하여 노드 추가
+
+---
+
+### 8.5 비용 예측 — 상시 3노드 기준
+
+#### 8.5.1 EC2(노드) 비용(상시 3대)
+- t4g.large 월 비용(730시간 기준): 약 $60.74 / 노드·월
+- 3대: 약 $182.22 / 월
+
+#### 8.5.2 스토리지(EBS gp3) 비용(가정)
+- 노드당 30Gi 가정 → 90Gi
+- 예: $0.091/GB-month 가정 시 → 약 $8.19 / 월
+
+#### 8.5.3 총합(대략)
+- EC2 + EBS = 약 **$190.4 / 월**
+- 오늘 환율(USD→KRW): 1 USD = 약 1,460.54 KRW
+- 환율 적용: 190.4 × 1,460.54 = 약 **278,087원/월** (약 **27.81만원/월**)
