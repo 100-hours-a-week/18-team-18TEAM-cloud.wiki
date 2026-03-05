@@ -232,7 +232,7 @@ v3는 단순 read 확장이 아니라 **CPU Burst**, **세션 기반 채팅**, *
 
 | Namespace | 주요 워크로드 | 기본 NodePool |
 | --- | --- | --- |
-| `prod-system` | ingress, coredns, metrics-server, cni | `system-pool` |
+| `system` | ingress, coredns, metrics-server, cni | `system-pool` |
 | `prod-app` | FE, BE | `app-pool` |
 | `prod-ai` | AI API, AI Worker, AI Model | `ai-pool`  |
 | `prod-observability` | Prometheus, Loki, Grafana, exporters | `observability-pool` |
