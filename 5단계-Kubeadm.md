@@ -267,7 +267,6 @@ v3는 단순 read 확장이 아니라 **CPU Burst**, **세션 기반 채팅**, *
 
 > 목표: kubeadm 기반 K8s 클러스터를 구성하고, v3 목표 트래픽(600 RPS)에서 **HPA + Cluster Autoscaler(ASG 연동)**로 피크 대응이 가능하도록 “최소 운영 가능” 기준을 정의한다.  
 > 전제: **AI-Model은 K8s 범위에서 제외(별도 인스턴스 유지)**  
-> (즉, `prod-ai`는 AI API/Worker까지만 K8s로 올리고, 모델은 VPC 내부 별도 인스턴스로 호출)
 
 ---
 
@@ -286,7 +285,7 @@ v3는 단순 read 확장이 아니라 **CPU Burst**, **세션 기반 채팅**, *
 
 ### 8.2 베이스라인 기반 리소스 가정(requests/limits)
 
-#### 8.2.1 현재 베이스라인(메모리 점유율 → request 산정 근거)
+#### 8.2.1 현재 베이스라인
 현재 프로세스 메모리 점유율(% of host RAM):
 - FE next-server: ~5.8~5.9% (2Gi 기준 약 120Mi)
 - BE java: ~33.5~35.2% (2Gi 기준 약 700Mi)
@@ -294,7 +293,7 @@ v3는 단순 read 확장이 아니라 **CPU Burst**, **세션 기반 채팅**, *
 - AI Worker: ~2.9% (2Gi 기준 약 60Mi)
 - Metrics prometheus: ~9.6% (2Gi 기준 약 200Mi)
 
-#### 8.2.2 Memory request/limit 산정 규칙(초기값, 의문 방지용)
+#### 8.2.2 Memory request/limit 산정 규칙
 - **정규화(올림) 규칙**
   - `ceil(x / 64Mi) × 64Mi` 형태로 **64Mi 단위로 올림**해 request를 표준화한다.
   - 이유: request 값을 일정 단위로 맞추면 리뷰/튜닝/운영이 단순해짐.
@@ -319,18 +318,18 @@ v3는 단순 read 확장이 아니라 **CPU Burst**, **세션 기반 채팅**, *
 > - **in-flight**: 처리 중(응답 완료 전)인 동시 요청 수. 증가 시 버퍼/객체로 메모리 사용이 순간적으로 튐.
 > - **ceil**: 올림 함수(부족하지 않게 다음 단위로 올림)
 
-#### 8.2.3 서비스별 requests/limits (AI-Model 제외 반영)
+#### 8.2.3 서비스별 requests/limits
 | 서비스 | CPU request | CPU limit | Mem request | Mem limit | 근거 요약 |
 |---|---:|---:|---:|---:|---|
 | BFF (Next.js) | 300m | 700m | 384Mi | 768Mi | 120Mi×3≈360Mi → 64Mi 올림=384Mi |
 | BE (Spring) | 900m | 1500m | 896Mi | 1536Mi | 700Mi×1.3≈910Mi → 64Mi 정규화(896Mi) + JVM 여유 |
 | AI API (FastAPI) | 500m | 1200m | 512Mi | 1024Mi | RSS는 작지만 in-flight/버퍼 여유로 512Mi부터 시작 |
 | AI Worker | 400m | 1000m | 512Mi | 1024Mi | 비동기 작업 특성상 적체/버스트 여유 |
-| PLG/Ingress(대략) | 600m | 1200m | 768Mi | 1536Mi | prometheus 200Mi×3≈600Mi → 운영 여유 반영 |
+| PLG | 600m | 1200m | 768Mi | 1536Mi | prometheus 200Mi×3≈600Mi → 운영 여유 반영 |
 
 ---
 
-### 8.3 파드 수(초기 운영용 min/max)
+### 8.3 파드 수
 
 > 600 RPS를 “상시 min”으로 모두 커버하면 상시 비용이 증가한다.  
 > 따라서 예산 내에서는 **상시(min) 최소 운영 + 피크는 HPA로 scale-out**, 노드는 **CA로 scale-out**하는 구조를 기본으로 둔다.
@@ -350,7 +349,7 @@ v3는 단순 read 확장이 아니라 **CPU Burst**, **세션 기반 채팅**, *
 - control-plane을 별도 3대(HA)로 분리하면 worker까지 더 필요해 예산 초과 위험이 큼
 - 따라서 초기에는 **3노드 stacked(control-plane + worker 겸용)** 으로 시작
 
-#### 8.4.2 상시 노드 스펙(추천)
+#### 8.4.2 상시 노드 스펙
 - `t4g.large (2 vCPU, 8Gi)` × 3
 - headroom 20% 적용 시 allocatable 가정:
   - 1노드: `1.6 vCPU / 6.4Gi`
@@ -380,11 +379,11 @@ v3는 단순 read 확장이 아니라 **CPU Burst**, **세션 기반 채팅**, *
 - t4g.large 월 비용(730시간 기준): 약 $60.74 / 노드·월
 - 3대: 약 $182.22 / 월
 
-#### 8.5.2 스토리지(EBS gp3) 비용(가정)
+#### 8.5.2 스토리지(EBS gp3) 비용
 - 노드당 30Gi 가정 → 90Gi
 - 예: $0.091/GB-month 가정 시 → 약 $8.19 / 월
 
-#### 8.5.3 총합(대략)
+#### 8.5.3 총합
 - EC2 + EBS = 약 **$190.4 / 월**
 - 오늘 환율(USD→KRW): 1 USD = 약 1,460.54 KRW
 - 환율 적용: 190.4 × 1,460.54 = 약 **278,087원/월** (약 **27.81만원/월**)
