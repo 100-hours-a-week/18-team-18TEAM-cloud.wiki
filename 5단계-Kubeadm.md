@@ -538,4 +538,4 @@ eviction:
 - 고정 기준
     - Stateful 워크로드는 `minAvailable` 또는 `maxUnavailable` 반드시 지정
 
-<img width="1171" height="747" alt="k8s architecture" src="https://github.com/user-attachments/assets/7207a9f3-2d7b-4f3d-93a1-5786c1dd25f0" />
+<img width="100%" alt="k8s architecture" src="https://github.com/user-attachments/assets/7207a9f3-2d7b-4f3d-93a1-5786c1dd25f0" />
